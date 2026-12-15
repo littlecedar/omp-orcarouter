@@ -3,13 +3,13 @@
   "owner": { "name": "siv" },
   "metadata": {
     "description": "OrcaRouter provider plugin for omp",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "plugins": [
     {
       "name": "omp-orcarouter",
       "source": "./",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Registers OrcaRouter as an OpenAI-compatible provider with a dynamically discovered model catalog.",
       "category": "development",
       "keywords": ["orcarouter", "provider", "openai-compatible", "oh-my-pi"]

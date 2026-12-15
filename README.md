@@ -66,7 +66,7 @@ OrcaRouter model ids already contain a provider prefix, so selectors double the 
 
 ## Catalog behavior
 
-The plugin calls `GET /v1/models`. omp caches the result in its SQLite model cache for 24 hours. `/orcarouter-refresh` forces `refreshProvider("orcarouter", "online")` and reports success. Session startup and `omp models` both run discovery, so a fresh cache fills on first use.
+The plugin calls `GET /v1/models`. omp caches the result in its SQLite model cache for two hours; a failed or partial roster is retried after five minutes. `/orcarouter-refresh` forces `refreshProvider("orcarouter", "online")` and reports success. Session startup and `omp models` both run discovery, so a fresh cache fills on first use.
 
 Only chat models that expose the `openai` endpoint are registered. TTS, speech, transcription, embedding, image, video, and moderation rows are excluded. `orcarouter/auto` is absent from `/v1/models`; `orcarouter/free` is present with the `openai` endpoint but is skipped because it is already a static alias. The fusion aliases are registered dynamically.
 
@@ -86,7 +86,7 @@ providers:
 
 ## Verification
 
-The dev-time gates run in a dev container, so the host needs no Bun, node, or npm install. The container pins Bun 1.4.3 (matching `packageManager` and CI), and `node_modules` lives in a named Docker volume (`omp-orcarouter-node_modules`), so no dependencies land in the checkout — Docker creates only an empty, gitignored `node_modules/` mountpoint there when the container starts; the workspace itself is bind-mounted, so edits made on the host appear live in the container (`./scripts/dc` runs as the container's uid 1000, which may deny in-container writes to the checkout when the host uid differs).
+The dev-time gates run in a dev container, so the host needs no Bun, node, or npm install. The container pins Bun 1.4.5 (matching `packageManager` and CI), and `node_modules` lives in a named Docker volume (`omp-orcarouter-node_modules`), so no dependencies land in the checkout — Docker creates only an empty, gitignored `node_modules/` mountpoint there when the container starts; the workspace itself is bind-mounted, so edits made on the host appear live in the container (`./scripts/dc` runs as the container's uid 1000, which may deny in-container writes to the checkout when the host uid differs).
 
 Build the container once from the repository root; `updateContentCommand` installs the dev-only toolchain into the volume before `up` returns:
 

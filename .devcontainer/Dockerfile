@@ -1,6 +1,6 @@
-# Bun 1.4.3 matches packageManager and CI; the base image ships the non-root
+# Bun 1.4.5 matches packageManager and CI; the base image ships the non-root
 # `bun` user (uid/gid 1000) that devcontainer.json runs as.
-FROM oven/bun:1.4.3
+FROM oven/bun:1.4.5
 
 # In-container git for the editor Source Control view and git commands in the
 # gates' shell. Nothing here needs sudo, so none is installed.
