@@ -34,7 +34,9 @@ jobs:
           set -euo pipefail
           if git ls-remote --tags origin "refs/tags/v$V" | grep -q .; then
             echo "v$V already tagged"; exit 0; fi
-          git tag -a "v$V" -m "omp-orcarouter $V"
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            tag -a "v$V" -m "omp-orcarouter $V"
           git push origin "v$V"
           gh release view "v$V" >/dev/null 2>&1 ||
             gh release create "v$V" --verify-tag --generate-notes --title "omp-orcarouter $V"
