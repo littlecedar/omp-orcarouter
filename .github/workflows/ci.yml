@@ -2,16 +2,41 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun test
+      - name: Load the plugin in the pinned omp
+        run: |
+          set -euo pipefail
+          pin=$(jq -r '.devDependencies["@oh-my-pi/pi-coding-agent"]' package.json)
+          test "$(./node_modules/.bin/omp --version)" = "omp/$pin"
+          ORCAROUTER_API_KEY=sk-orca-verification-dummy \
+          PI_CODING_AGENT_DIR="$(mktemp -d)" \
+            ./node_modules/.bin/omp models orcarouter --json -e ./src/extension.ts --no-extensions \
+            > /tmp/models.json
+          jq -e '[.models[] | select(.provider=="orcarouter")] | length > 0' /tmp/models.json

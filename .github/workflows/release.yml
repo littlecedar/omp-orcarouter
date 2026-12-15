@@ -1,0 +1,40 @@
+name: release
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+permissions: { contents: read }
+concurrency: { group: release, cancel-in-progress: false }
+jobs:
+  release:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Verify the three versions agree
+        id: v
+        run: |
+          set -euo pipefail
+          v=$(jq -r .version package.json)
+          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(jq -r .metadata.version .omp-plugin/marketplace.json)" = "$v"
+          test "$(jq -r '.plugins[0].version' .omp-plugin/marketplace.json)" = "$v"
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.v }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --tags origin "refs/tags/v$V" | grep -q .; then
+            echo "v$V already tagged"; exit 0; fi
+          git tag -a "v$V" -m "omp-orcarouter $V"
+          git push origin "v$V"
+          gh release view "v$V" >/dev/null 2>&1 ||
+            gh release create "v$V" --verify-tag --generate-notes --title "omp-orcarouter $V"

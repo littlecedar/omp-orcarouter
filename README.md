@@ -86,7 +86,7 @@ providers:
 
 ## Verification
 
-The dev-time gates run in a dev container, so the host needs no Bun, node, or npm install. The container pins Bun 1.4.5 (matching `packageManager` and CI), and `node_modules` lives in a named Docker volume (`omp-orcarouter-node_modules`), so no dependencies land in the checkout — Docker creates only an empty, gitignored `node_modules/` mountpoint there when the container starts; the workspace itself is bind-mounted, so edits made on the host appear live in the container (`./scripts/dc` runs as the container's uid 1000, which may deny in-container writes to the checkout when the host uid differs).
+The dev-time gates run in a dev container, so the host needs no Bun, node, or npm install. The container's Bun version matches `packageManager` and CI, and `node_modules` lives in a named Docker volume (`omp-orcarouter-node_modules`), so no dependencies land in the checkout — Docker creates only an empty, gitignored `node_modules/` mountpoint there when the container starts; the workspace itself is bind-mounted, so edits made on the host appear live in the container (`./scripts/dc` runs as the container's uid 1000, which may deny in-container writes to the checkout when the host uid differs).
 
 Build the container once from the repository root; `updateContentCommand` installs the dev-only toolchain into the volume before `up` returns:
 

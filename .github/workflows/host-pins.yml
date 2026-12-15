@@ -1,0 +1,112 @@
+name: host-pins
+on:
+  schedule: [{ cron: "7,22,37,52 * * * *" }]
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: host-pins, cancel-in-progress: false }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Git identity
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/create-github-app-token@v3.4.0
+        id: app
+        with:
+          client-id: ${{ secrets.HOST_REFRESH_CLIENT_ID }}
+          private-key: ${{ secrets.HOST_REFRESH_APP_PRIVATE_KEY }}
+      - name: Guards
+        id: v
+        env: { GH_TOKEN: "${{ steps.app.outputs.token }}" }
+        run: |
+          set -euo pipefail
+          blocked() {
+            git fetch -q --depth 1 --force origin host-pins/status:refs/remotes/status 2>/dev/null || true
+            git show refs/remotes/status:status.json 2>/dev/null \
+              | jq -e --arg v "$1" '.state=="broken" and .version==$v' >/dev/null
+          }
+          if git ls-remote --heads origin 'refs/heads/bump-host-pins/*' | grep -q .; then
+            echo "a bump branch is open; skipping"; exit 0; fi
+          npm_v=$(curl -fsS --retry 3 --max-time 30 \
+            'https://registry.npmjs.org/@oh-my-pi%2Fpi-coding-agent/latest' | jq -r .version)
+          gh_v=$(gh api repos/can1357/oh-my-pi/releases/latest --jq .tag_name | sed 's/^v//')
+          cur=$(jq -r '.devDependencies["@oh-my-pi/pi-coding-agent"]' package.json)
+          if [[ $npm_v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $npm_v == "$gh_v" && $npm_v != "$cur" ]] \
+            && ! blocked "omp-$npm_v"; then
+            echo "omp=$npm_v" >> "$GITHUB_OUTPUT"; exit 0; fi
+          bun_v=$(gh api repos/oven-sh/bun/releases/latest --jq .tag_name | sed 's/^bun-v//')
+          bun_cur=$(jq -r .packageManager package.json | sed 's/^bun@//')
+          if [[ $bun_v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $bun_v != "$bun_cur" ]] \
+            && curl -fsS -o /dev/null "https://registry.npmjs.org/@types%2Fbun/$bun_v" \
+            && ! blocked "bun-$bun_v"; then
+            echo "bun=$bun_v" >> "$GITHUB_OUTPUT"; fi
+      - name: Reap bump PRs and orphan branches
+        env: { GH_TOKEN: "${{ steps.app.outputs.token }}" }
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          for br in $(git ls-remote --heads origin 'refs/heads/bump-host-pins/*' \
+              | sed 's|.*refs/heads/||'); do
+            pr=$(gh pr list --state open --head "$br" --json number --jq '.[0].number // empty')
+            [ -n "$pr" ] || { git push -q origin --delete "$br"; continue; }
+            checks=$(gh pr checks "$pr" --json name,state || true)   # gh exits 8 while pending
+            bad=$(jq -r '[.[]|select(.state|IN("FAILURE","CANCELLED","TIMED_OUT"))|.name]|join(", ")' <<<"$checks")
+            if [ -n "$bad" ]; then
+              tools/host-status.sh broken "${br#bump-host-pins/}" "check red on #$pr" "$bad" "$GITHUB_RUN_ID"
+              gh pr close "$pr" --delete-branch --comment "check failed; recorded on host-pins/status"
+              continue
+            fi
+            diff=$(gh pr diff "$pr" --name-only | wc -l)
+            armed=$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest != null')
+            if [ "$diff" -eq 0 ] || [ "$armed" != "true" ]; then
+              gh pr close "$pr" --delete-branch --comment "orphan bump PR; reaped"
+            fi
+          done
+      - name: Open the bump PR
+        if: steps.v.outputs.omp != '' || steps.v.outputs.bun != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OMP: ${{ steps.v.outputs.omp }}
+          BUN: ${{ steps.v.outputs.bun }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          oldver=$(jq -r .version package.json)
+          if [ -n "$OMP" ]; then kind=omp; new=$OMP; old=$(jq -r '.devDependencies["@oh-my-pi/pi-coding-agent"]' package.json)
+          else kind=bun; new=$BUN; old=$(jq -r .packageManager package.json | sed 's/^bun@//'); fi
+          next=$(awk -F. '{print $1"."$2"."$3+1}' <<<"$oldver")
+          if [ "$kind" = omp ]; then
+            jq --arg v "$new" --arg p "$next" \
+              '.devDependencies["@oh-my-pi/pi-coding-agent"]=$v | .version=$p' package.json > p.json
+          else
+            jq --arg v "$new" --arg p "$next" \
+              '.packageManager=("bun@"+$v) | .devDependencies["@types/bun"]=$v | .version=$p' package.json > p.json
+            sed -i "s|^FROM oven/bun:.*|FROM oven/bun:$new|; s|^# Bun .* matches packageManager and CI|# Bun $new matches packageManager and CI|" .devcontainer/Dockerfile
+            sed -i "s|bun-version: $old|bun-version: $new|" .github/workflows/ci.yml .github/workflows/host-pins.yml
+          fi
+          mv p.json package.json
+          jq --arg p "$next" '.metadata.version=$p | .plugins[0].version=$p' \
+            .omp-plugin/marketplace.json > m.json && mv m.json .omp-plugin/marketplace.json
+          bun install
+          for v in "$old" "$oldver"; do
+            if git grep -n -- "$v" -- . ':!bun.lock'; then
+              echo "::error::stale $v literal above; reword the doc before bumping"; exit 1; fi
+          done
+          branch="bump-host-pins/$kind-$new"
+          git checkout -q -b "$branch"
+          git add package.json bun.lock .omp-plugin/marketplace.json .devcontainer/Dockerfile \
+            .github/workflows/ci.yml .github/workflows/host-pins.yml
+          git commit -q -m "deps: bump $kind to $new, release $next"
+          git push -u origin "$branch"
+          gh pr create --title "deps: bump $kind to $new, release $next" \
+            --body "Bumps $kind to $new, cuts release $next; CI proves the new host loads the plugin." >/dev/null
+          gh pr merge "$branch" --auto --squash || {
+            gh pr close "$branch" --delete-branch; exit 1; }
