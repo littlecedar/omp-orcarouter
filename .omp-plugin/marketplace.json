@@ -5,13 +5,13 @@
   },
   "metadata": {
     "description": "OrcaRouter provider plugin for omp",
-    "version": "0.1.8"
+    "version": "0.1.9"
   },
   "plugins": [
     {
       "name": "omp-orcarouter",
       "source": "./",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "description": "Registers OrcaRouter as an OpenAI-compatible provider with a dynamically discovered model catalog.",
       "category": "development",
       "keywords": [
